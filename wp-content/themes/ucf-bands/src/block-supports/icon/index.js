@@ -58,7 +58,7 @@ const withIconControls = createHigherOrderComponent(
 					prefixValue={ ucfIconPrefix }
 					nameValue={ ucfIconName }
 				/>
-				<InspectorControls>
+				<InspectorControls group="styles">
 					<PanelBody>
 						<IconControl
 							prefixValue={ ucfIconPrefix }
