@@ -4,3 +4,6 @@
  * Processed by postcss-custom-media
  * @see https://github.com/csstools/postcss-plugins/tree/main/plugins/postcss-custom-media
  */
+
+@custom-media --columns--two-up (min-width: 600px) and (max-width: 1023px);
+@custom-media --columns--full (min-width: 1024px);

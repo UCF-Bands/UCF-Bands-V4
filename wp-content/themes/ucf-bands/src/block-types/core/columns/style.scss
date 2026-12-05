@@ -1,0 +1,46 @@
+/**
+ * Core columns block
+ */
+
+@use "../../../utils/custom-media";
+
+// Always allow wrapping (WordPress' query).
+@media (min-width: 782px) {
+
+	.wp-block-columns {
+		flex-wrap: wrap !important;
+	}
+}
+
+.wp-block-columns.wp-block-columns {
+	column-gap: 0;
+	margin-left: calc(var(--ucf--spacing--content) / -2) !important;
+	margin-right: calc(var(--ucf--spacing--content) / -2) !important;
+}
+
+.wp-block-column {
+	box-sizing: border-box;
+	padding-left: calc(var(--ucf--spacing--content) / 2);
+	padding-right: calc(var(--ucf--spacing--content) / 2);
+}
+
+@media (--columns--two-up) {
+
+	// Only affect column setups that are stacked on mobile.
+	.wp-block-columns:not(.is-not-stacked-on-mobile) > .wp-block-column {
+
+		// Force half column width, accounting for column gap.
+		flex-grow: 0;
+		flex-basis: 50% !important;
+		// flex-basis: calc(50% - (var(--ucf--spacing--content) / 2)) !important;
+	}
+}
+
+// @media (--columns--full) {
+
+// 	// Only affect column setups that are stacked on mobile.
+// 	// .wp-block-columns:not(.is-not-stacked-on-mobile) > .wp-block-column {
+// 	.wp-block-column[data-ucf-width] {
+// 		flex-basis: calc(attr(data-ucf-width #{'type(<length-percentage>)'}, 50%) - (var(--ucf--spacing--content) * 0.75)) !important;
+// 	}
+// }

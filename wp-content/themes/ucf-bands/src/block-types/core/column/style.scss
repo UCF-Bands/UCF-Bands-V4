@@ -1,0 +1,17 @@
+/**
+ * Core column block
+ */
+
+@use "../../../utils/custom-media";
+
+// @media (--two-up-columns) {
+
+// 	// Only affect column setups that are stacked on mobile.
+// 	.wp-block-columns:not(.is-not-stacked-on-mobile) > .wp-block-column {
+// 		background: lightgreen;
+// 		flex-basis: 50% !important;
+// 	}
+
+// 	.wp-block-column.wp-block-column.wp-block-column {
+// 	}
+// }
