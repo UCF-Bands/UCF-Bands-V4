@@ -59,7 +59,6 @@ class Block_Types {
 		new Extension( 'core/cover' );
 		new Extension( 'core/heading' );
 		new Extension( 'core/paragraph' );
-		new Extension( 'core/column' );
 		new Extension( 'core/columns' );
 		new Heading();
 

@@ -32,15 +32,5 @@
 		// Force half column width, accounting for column gap.
 		flex-grow: 0;
 		flex-basis: 50% !important;
-		// flex-basis: calc(50% - (var(--ucf--spacing--content) / 2)) !important;
 	}
 }
-
-// @media (--columns--full) {
-
-// 	// Only affect column setups that are stacked on mobile.
-// 	// .wp-block-columns:not(.is-not-stacked-on-mobile) > .wp-block-column {
-// 	.wp-block-column[data-ucf-width] {
-// 		flex-basis: calc(attr(data-ucf-width #{'type(<length-percentage>)'}, 50%) - (var(--ucf--spacing--content) * 0.75)) !important;
-// 	}
-// }
