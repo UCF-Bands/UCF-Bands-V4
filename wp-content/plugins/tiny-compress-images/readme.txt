@@ -1,25 +1,25 @@
-=== TinyPNG - JPEG, PNG & WebP image compression ===
+=== TinyPNG Image Optimization – Image Compression JPEG & PNG | Convert to WebP & AVIF ===
 Contributors: TinyPNG
 Donate link: https://tinypng.com/
 Tags: compress images, compression, image size, page speed, performance
 Requires at least: 4.0
 Tested up to: 7.1
-Stable tag: 3.8.0
+Stable tag: 3.9.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-Speed up your website. Optimize your JPEG, PNG, and WebP images automatically with TinyPNG.
+Speed up your website. Optimize your JPEG, PNG, WebP, AVIF and JPEG XL images automatically with TinyPNG.
 
 == Description ==
 
-The best & easiest image compression plugin for WordPress. Speed up your website by compressing and converting your images with TinyPNG for WordPress. Improve your websites’ performance by significantly reducing file sizes without noticeable quality loss. Support for WebP, AVIF, JPG and PNG formats.
+The best & easiest image compression plugin for WordPress. Speed up your website by compressing and converting your images with TinyPNG for WordPress. Improve your websites’ performance by significantly reducing file sizes without noticeable quality loss. Support for WebP, AVIF, JPEG XL, JPG and PNG formats.
 Start optimizing your images today to boost SEO, improve your PageSpeed scores, save bandwidth and enhance your website’s user experience.
 
 = Why TinyPNG? =
 
 * Next-gen format conversion, convert images to WebP and AVIF for even smaller files (NEW)
 * Smart compression algorithm, reduce image file sizes without visible quality loss
-* Broad format support, supports AVIF, WebP, PNG, animated PNG (APNG) and JPG.
+* Broad format support, supports AVIF, JPEG XL, WebP, PNG, animated PNG (APNG) and JPG.
 * Automatic image compression, compresses new images on upload.
 * Bulk optimization, optimize your full media library in just one click.
 * Individual image control, optimize a single image straight from your media library.
@@ -43,9 +43,11 @@ Google’s PageSpeed Insights and other tools strongly recommend serving images 
 
 With the TinyPNG WordPress plugin, your images can be automatically converted to AVIF or WebP when you upload them. No extra steps are required.
 
+AVIF images are already in a next-gen format, so they are compressed but not converted.
+
 = Optimizing all your images =
 
-You can bulk optimize your existing JPEG, PNG, and WebP images all at once by going to Media > Bulk TinyPNG. Clicking on the big button will start compressing and converting, when needed, all unoptimized images in your media library.
+You can bulk optimize your existing JPEG, PNG, WebP, AVIF and JPEG XL images all at once by going to Media > Bulk TinyPNG. Clicking on the big button will start compressing and converting, when needed, all unoptimized images in your media library.
 
 If you have more images than your free credits allow, the tool will show you an estimated cost to optimize your entire library. If you are interested, you can upgrade your account to the paid plan and optimize the full library all in one go. Prefer to stay on the free plan? No problem! The bulk optimization tool will simply process images until your free limit is reached.
 
@@ -103,7 +105,7 @@ Want to contribute? Check out the [Tinify Wordpress plugin on GitHub](https://gi
 = From your WordPress dashboard =
 
 1. Visit *Plugins > Add New*.
-2. Search for 'tinypng' and press the 'Install Now' button for the plugin named 'TinyPNG - JPEG, PNG & WebP image compression' by 'TinyPNG'.
+2. Search for 'tinypng' and press the 'Install Now' button for the plugin named 'TinyPNG Image Optimization – Image Compression JPEG & PNG | Convert to WebP & AVIF' by 'TinyPNG'.
 3. Activate the plugin from your *Plugins* page.
 4. Go to the *Settings > TinyPNG* page and register a new account.
 5. Or enter the API key you got from https://tinypng.com/developers.
@@ -111,7 +113,7 @@ Want to contribute? Check out the [Tinify Wordpress plugin on GitHub](https://gi
 
 = From WordPress.org =
 
-1. Download the plugin named 'TinyPNG - JPEG, PNG & WebP image compression' by 'TinyPNG'.
+1. Download the plugin named 'TinyPNG Image Optimization – Image Compression JPEG & PNG | Convert to WebP & AVIF' by 'TinyPNG'.
 2. Upload the `tiny-compress-images` directory to your `/wp-content/plugins/` directory, using your favorite method (ftp, sftp, scp, etc...)
 3. Activate the plugin from your Plugins page.
 4. Go to the *Settings > TinyPNG* page and register a new account.
@@ -128,15 +130,16 @@ Once set up you will see a message on the *Settings > TinyPNG* page. This will w
 
 == Screenshots ==
 
-1. Register a new account or enter your existing API key. Then choose the image sizes to optimize and any other options like resizing and preserving metadata in your original image uploads.
-2. In the Media Library list view you can see the savings on your images.
-3. From the Media Library you can compress individual images and use the Bulk Actions drop-down to quickly optimize multiple images at once.
-4. Last but not least you can also use Bulk TinyPNG to optimize your entire WordPress site.
+1. Register a new account or enter your existing API key.
+2. Configure image sizes, when to compress and if you want turn on conversion.
+3. Optimize and view your savings in the Media Library.
+4. Easily optimize your whole library from the Bulk optimization page.
+5. Keep track of compression status from your Dashboard.
 
 == Frequently Asked Questions ==
 
 = Q: How many images can I optimize for free? =
-A: In a default WordPress installation you can optimize around 100 images for free each month. WordPress creates different thumbnails of your images which all have to be compressed. Some plugins even add more sizes, so take a look at the *Settings > TinyPNG - JPEG, PNG & WebP image compression* page before you start optimization.
+A: In a default WordPress installation you can optimize around 100 images for free each month. WordPress creates different thumbnails of your images which all have to be compressed. Some plugins even add more sizes, so take a look at the *Settings > TinyPNG Image Optimization – Image Compression JPEG & PNG | Convert to WebP & AVIF* page before you start optimization.
 
 = Q: How much does it cost to use the plugin? =
 A: The plugin is free to use, you receive 500 free compressions each calendar month.
@@ -171,9 +174,26 @@ A: Yes! After installing the plugin, go to *Media > Bulk TinyPNG*, and click on 
 A: You can upgrade to a paid account by adding your *Payment details* on your [account dashboard](https://tinypng.com/dashboard/api). Additional compressions above 500 will then be charged at the end of each month as a one-time fee.
 
 = Q: Does converting to AVIF or WebP use more credits? =
-A: When the conversion feature is enabled (to convert images to AVIF or WebP), each image will use double the number of credits: one for compression and one for format conversion.
+A: When the conversion feature is enabled (to convert images to AVIF or WebP), each image will use double the number of credits: one for compression and one for format conversion. AVIF images are not converted, so they use one credit per size.
+
+= Q: Can I optimize JPEG XL images? =
+A: Yes, if your site accepts JPEG XL uploads. WordPress does not accept them by default, and the plugin does not change that. WordPress cannot create thumbnails of a JPEG XL image, so only the uploaded image is compressed. Not every browser can display JPEG XL; with the conversion feature enabled, an AVIF or WebP version is created and served instead.
 
 == Changelog ==
+= 3.9.0 =
+* feat: add jpegxl support
+* fix: prevents deleting a converted file or backups when it is used by another attachment
+* feat: new UI for the bulk page, settings and dashboard widget
+* feat: on first activation will guide new users through configuration
+* feat: when possible, bulk optimization will run in the background
+* feat: new banner and screenshots
+
+= 3.8.1 =
+* feat: restore the original image from its backup in the media details modal
+* fix: converted formats are consistent across all image sizes
+* chore: updated plugin name, description and icon
+* chore: added utm parameters to links to tinypng.com
+
 = 3.8.0 =
 * feat: option to create a backup of the original uploaded image
 * fix: will not use setAccessible on newer PHP versions

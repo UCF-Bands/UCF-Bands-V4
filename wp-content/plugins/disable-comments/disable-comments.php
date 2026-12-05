@@ -4,7 +4,7 @@
  * Plugin Name: Disable Comments
  * Plugin URI: https://wordpress.org/plugins/disable-comments/
  * Description: Allows administrators to globally disable comments on their site. Comments can be disabled according to post type. You could bulk delete comments using Tools.
- * Version: 2.9.0
+ * Version: 2.9.2
  * Author: WPDeveloper
  * Author URI: https://wpdeveloper.com
  * License: GPL-3.0+
@@ -92,6 +92,15 @@ class Disable_Comments {
 	private $last_deleted_count = 0;
 	/** Findings accumulated during a scanned front-end request. */
 	private $scan_report = array();
+	/**
+	 * Taxonomy-rule term IDs with their translations, per request.
+	 *
+	 * is_disabled_for_post() runs several times for every post on a page, and
+	 * looking up each term in each language every time would multiply that.
+	 *
+	 * @var array
+	 */
+	private $rule_term_translations = array();
 
 	public static function get_instance() {
 		if (is_null(self::$instance)) {
@@ -101,7 +110,7 @@ class Disable_Comments {
 	}
 
 	function __construct() {
-		define('DC_VERSION', '2.9.0');
+		define('DC_VERSION', '2.9.2');
 		define('DC_PLUGIN_SLUG', 'disable_comments_settings');
 		define('DC_PLUGIN_ROOT_PATH', dirname(__FILE__));
 		define('DC_PLUGIN_VIEWS_PATH', DC_PLUGIN_ROOT_PATH . '/views/');
@@ -120,6 +129,10 @@ class Disable_Comments {
 		add_action('wp_ajax_disable_comments_scan_theme', array($this, 'scan_theme_conflict'));
 		add_action('wp_ajax_disable_comments_export_settings', array($this, 'export_settings_download'));
 		add_action('wp_ajax_disable_comments_import_settings', array($this, 'import_settings_ajax'));
+
+		// Tips about xSpeed Cache, printed only by this plugin's own views.
+		require_once DC_PLUGIN_ROOT_PATH . '/includes/class-xspeed-tips.php';
+		Disable_Comments_XSpeed_Tips::init();
 
 		// Including cli.php
 		if (defined('WP_CLI') && WP_CLI) {
@@ -214,7 +227,9 @@ class Disable_Comments {
 		if (is_network_admin()) {
 			return true;
 		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing hint; callers separately check nonce and network capabilities.
 		if (defined('DOING_AJAX') && DOING_AJAX && is_multisite() && isset($_GET['is_network_admin'])) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing hint; never used alone for authorization.
 			$param = sanitize_text_field(wp_unslash($_GET['is_network_admin']));
 			return $param === '1';
 		}
@@ -315,7 +330,12 @@ class Disable_Comments {
 		]);
 		$tracker->set_notice_options(array(
 			'notice' => __('Want to help make Disable Comments even better?', 'disable-comments'),
-			'extra_notice' => __('We collect non-sensitive diagnostic data and plugin usage information. Your site URL, WordPress & PHP version, plugins & themes and email address to send you the discount coupon. This data lets us make sure this plugin always stays compatible with the most popular plugins and themes. No spam, I promise.', 'disable-comments'),
+			'extra_notice' => sprintf(
+				// translators: 1: service host name, 2: privacy policy URL.
+				__('If you agree, the plugin sends this to WPInsight (%1$s), WPDeveloper\'s usage-analytics service: your site URL and site name, WordPress version, site language and charset, PHP version, server software, whether it is a multisite, text direction, the server path of the plugin, your active and inactive plugins, your active theme and its version, the Disable Comments version, and your user account\'s email address so we can send you the discount coupon. It is sent once when you agree, then about once a day (only what changed). A daily report can also include the current logged-in user account email; a background report without a logged-in user omits email. Reports also include the plugin name and identifier, tracker version, activation status and marketing flag, service-assigned site identifier, and original site URL when available. When you deactivate the plugin, these details are sent again with your email address, deactivation time, and the reason and note you enter. Like any web request, it also reveals your server\'s IP address. No other service is contacted. This data lets us make sure this plugin always stays compatible with the most popular plugins and themes. No spam, I promise. <a href="%2$s" target="_blank" rel="noopener noreferrer">Privacy Policy</a>', 'disable-comments'),
+				'send.wpinsight.com',
+				esc_url('https://wpinsight.com/privacy-policy/')
+			),
 		));
 		$tracker->init();
 	}
@@ -514,10 +534,24 @@ class Disable_Comments {
 		// Action-based integrations. do_action() with no listener is a no-op, so
 		// these are safe to fire unconditionally and stay correct for a plugin
 		// that registers its listener late.
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Invoke the cache plugin's public hook.
 		do_action('litespeed_purge_all');        // LiteSpeed Cache.
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Invoke the cache plugin's public hook.
 		do_action('rt_nginx_helper_purge_all');  // Nginx Helper.
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Invoke the cache plugin's public hook.
 		do_action('breeze_clear_all_cache');     // Breeze.
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Invoke the cache plugin's public hook.
 		do_action('wphb_clear_page_cache');      // Hummingbird.
+
+		// xSpeed Cache: page cache only, like every integration above. Called
+		// through call_user_func so a renamed or missing class is a no-op.
+		if (class_exists('XSpeed\\Purge_Runner') && is_callable(array('XSpeed\\Purge_Runner', 'purge_page'))) {
+			try {
+				call_user_func(array('XSpeed\\Purge_Runner', 'purge_page'), 'Disable Comments settings changed');
+			} catch (Exception $e) {
+				// A failed purge must never turn "settings saved" into an error.
+			}
+		}
 	}
 
 	/**
@@ -875,7 +909,7 @@ class Disable_Comments {
 				return false;
 			}
 
-			return (bool) has_term($terms, $taxonomy, $post_id);
+			return (bool) has_term($this->with_term_translations($terms, $taxonomy), $taxonomy, $post_id);
 		}
 
 		if ('template' === $type) {
@@ -889,6 +923,138 @@ class Disable_Comments {
 		}
 
 		return false;
+	}
+
+	/**
+	 * A taxonomy rule's terms, plus the same terms in every other language.
+	 *
+	 * A rule stores the IDs of the terms picked on the settings screen. On a
+	 * multilingual site each translation of a term is a term of its own, with
+	 * its own ID, so a post filed under "Noticias" never carried the ID of
+	 * "News" and the rule passed it by. WPML also rewrites a post's term IDs
+	 * into the language of the request, which made the answer for one post
+	 * depend on who asked: the admin screens and the comment handler (both in
+	 * the default language) saw the post closed, while the translated page
+	 * drew a comment form that then refused every comment. Matching against
+	 * every translation gives the same answer in every language.
+	 *
+	 * Asks the multilingual plugin through its public API only, so on a site
+	 * without one the saved IDs come back unchanged.
+	 *
+	 * @since 2.9.2
+	 * @param array  $term_ids Term IDs saved on the rule.
+	 * @param string $taxonomy The rule's taxonomy.
+	 * @return int[]
+	 */
+	private function with_term_translations($term_ids, $taxonomy) {
+		$term_ids = array_values(array_unique(array_filter(array_map('intval', (array) $term_ids))));
+		$key      = $taxonomy . ':' . implode(',', $term_ids);
+
+		if (isset($this->rule_term_translations[$key])) {
+			return $this->rule_term_translations[$key];
+		}
+
+		$ids = $term_ids;
+
+		// WPML. Passing false for "return original if missing" leaves out a
+		// language the term has not been translated into, instead of adding
+		// the original's ID a second time.
+		$languages = apply_filters('wpml_active_languages', null, array('skip_missing' => 0));
+
+		if (is_array($languages) && !empty($languages)) {
+			foreach ($term_ids as $term_id) {
+				foreach (array_keys($languages) as $language) {
+					$translated = apply_filters('wpml_object_id', $term_id, $taxonomy, false, $language);
+
+					if ($translated) {
+						$ids[] = (int) $translated;
+					}
+				}
+			}
+		}
+
+		// Polylang.
+		if (function_exists('pll_get_term_translations')) {
+			foreach ($term_ids as $term_id) {
+				$ids = array_merge($ids, array_map('intval', array_values((array) pll_get_term_translations($term_id))));
+			}
+		}
+
+		/**
+		 * Filters the term IDs a taxonomy rule matches.
+		 *
+		 * WPML and Polylang are handled already. Another multilingual plugin
+		 * can add the IDs of the translations of $term_ids here.
+		 *
+		 * @since 2.9.2
+		 * @param int[]  $ids      The saved term IDs plus the translations found.
+		 * @param int[]  $term_ids The term IDs saved on the rule.
+		 * @param string $taxonomy The rule's taxonomy.
+		 */
+		$ids = apply_filters('disable_comments_rule_term_ids', array_values(array_unique(array_filter($ids))), $term_ids, $taxonomy);
+
+		$this->rule_term_translations[$key] = array_values(array_unique(array_filter(array_map('intval', (array) $ids))));
+
+		return $this->rule_term_translations[$key];
+	}
+
+	/**
+	 * Run a lookup of a rule's own terms with WPML's language filter off.
+	 *
+	 * A rule stores exact term IDs, but WPML limits get_terms() to the admin's
+	 * current language and makes get_term() and get_term_by() return that
+	 * language's translation. Read from a Spanish admin, a rule on "News" and
+	 * the English-only "Archive" came back as "Noticias" alone: the settings
+	 * form submitted only that, so the next save rewrote the rule and dropped
+	 * "Archive", and an export wrote the Spanish slugs. Looking the terms up
+	 * in WPML's "all" language returns the stored terms unchanged.
+	 *
+	 * @since 2.9.2
+	 * @param callable $lookup Runs the term query and returns its result.
+	 * @return mixed What $lookup returned.
+	 */
+	private function in_all_languages($lookup) {
+		$language = apply_filters('wpml_current_language', null);
+		$switch   = is_string($language) && '' !== $language && 'all' !== $language;
+
+		if ($switch) {
+			do_action('wpml_switch_language', 'all');
+		}
+
+		try {
+			return call_user_func($lookup);
+		} finally {
+			if ($switch) {
+				do_action('wpml_switch_language', $language);
+			}
+		}
+	}
+
+	/**
+	 * The terms a taxonomy rule stores, as WP_Term objects, in every language.
+	 *
+	 * Used by the settings screen to render the rule's current terms, which
+	 * must be exactly the stored ones: whatever it renders is what the next
+	 * save submits.
+	 *
+	 * @since 2.9.2
+	 * @param string $taxonomy The rule's taxonomy.
+	 * @param int[]  $term_ids Term IDs saved on the rule.
+	 * @return WP_Term[]
+	 */
+	private function get_rule_terms($taxonomy, $term_ids) {
+		$terms = $this->in_all_languages(function () use ($taxonomy, $term_ids) {
+			return get_terms(array(
+				'taxonomy'   => $taxonomy,
+				'hide_empty' => false,
+				'include'    => $term_ids,
+				'orderby'    => 'name',
+				// Polylang's "every language" query var.
+				'lang'       => '',
+			));
+		});
+
+		return is_wp_error($terms) ? array() : (array) $terms;
 	}
 
 	/**
@@ -1023,7 +1189,9 @@ class Disable_Comments {
 			$slugs    = array();
 
 			foreach ((array) (isset($rule['terms']) ? $rule['terms'] : array()) as $term_id) {
-				$term = get_term((int) $term_id, $taxonomy);
+				$term = $this->in_all_languages(function () use ($term_id, $taxonomy) {
+					return get_term((int) $term_id, $taxonomy);
+				});
 
 				if ($term && !is_wp_error($term) && '' !== $term->slug) {
 					$slugs[] = $term->slug;
@@ -1067,7 +1235,9 @@ class Disable_Comments {
 					continue;
 				}
 
-				$term = get_term_by('slug', sanitize_title((string) $slug), $taxonomy);
+				$term = $this->in_all_languages(function () use ($slug, $taxonomy) {
+					return get_term_by('slug', sanitize_title((string) $slug), $taxonomy);
+				});
 
 				if ($term && !is_wp_error($term)) {
 					$ids[] = (int) $term->term_id;
@@ -2113,7 +2283,9 @@ class Disable_Comments {
 		// Check if we have a request object
 		if (!$request) {
 			// Check global $_REQUEST for type parameter
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only REST comment-type hint; does not perform a state change.
 			if (isset($_REQUEST['type'])) {
+				// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only REST comment-type hint; mutations are authorized by the REST endpoint.
 				$comment_type = sanitize_text_field(wp_unslash($_REQUEST['type']));
 			}
 			// Check if we're in a REST API context
@@ -2495,11 +2667,11 @@ class Disable_Comments {
 		if (get_current_screen()->id == 'options-discussion' && !empty($disabled_post_types)) {
 			$names_escaped = array();
 			foreach ($disabled_post_types as $type) {
-				$names_escaped[$type] = esc_html(get_post_type_object($type)->labels->name);
+				$names_escaped[$type] = get_post_type_object($type)->labels->name;
 			}
 
 			// translators: %s: disabled post types.
-			echo '<div class="notice notice-warning"><p>' . sprintf(esc_html__('Note: The <em>Disable Comments</em> plugin is currently active, and comments are completely disabled on: %s. Many of the settings below will not be applicable for those post types.', 'disable-comments'), implode(esc_html__(', ', 'disable-comments'), $names_escaped)) . '</p></div>';
+			echo '<div class="notice notice-warning"><p>' . sprintf(esc_html__('Note: The <em>Disable Comments</em> plugin is currently active, and comments are completely disabled on: %s. Many of the settings below will not be applicable for those post types.', 'disable-comments'), esc_html(implode(__(', ', 'disable-comments'), $names_escaped))) . '</p></div>';
 		}
 	}
 
@@ -4251,7 +4423,7 @@ class Disable_Comments {
 			}
 			$post_types = $this->get_all_post_types($is_network_ctx);
 
-			if ($this->options['remove_everywhere']) {
+			if (!empty($this->options['remove_everywhere'])) {
 				$disabled_post_types = array_keys($post_types);
 			} else {
 				$disabled_post_types = (isset($formArray['disabled_types']) ? array_map('sanitize_key', (array) $formArray['disabled_types']) : ($preserve_existing && isset($this->options['disabled_post_types']) ? $this->options['disabled_post_types'] : []));
@@ -4384,7 +4556,7 @@ class Disable_Comments {
 	}
 
 	public function delete_comments_settings($_args = array(), $ceilings = null) {
-		global $deletedPostTypeNames;
+		global $dc_deleted_post_type_names;
 		$log = '';
 		$nonce = (isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '');
 
@@ -4401,8 +4573,8 @@ class Disable_Comments {
 			$log = $this->apply_delete_comments($this->get_form_array_escaped($_args), $is_network_ctx, $_args, $ceilings);
 		}
 		// message
-		$deletedPostTypeNames = array_unique((array) $deletedPostTypeNames);
-		$message = (count($deletedPostTypeNames) == 0 ? $log . '.' : $log . ' for ' . implode(", ", $deletedPostTypeNames) . '.');
+		$dc_deleted_post_type_names = array_unique((array) $dc_deleted_post_type_names);
+		$message = (count($dc_deleted_post_type_names) == 0 ? $log . '.' : $log . ' for ' . implode(", ", $dc_deleted_post_type_names) . '.');
 		if (!$this->is_CLI) {
 			// `deleted` so the screen can tell "removed nothing" from "removed
 			// something" without parsing the prose in `message`. A run that
@@ -4805,7 +4977,7 @@ class Disable_Comments {
 				' ORDER BY comments.comment_date DESC LIMIT ' . (int) $remaining
 			);
 
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- build_target_query() prepares any bound value; the raw path is constant SQL
 			$rows = $wpdb->get_results($sql, ARRAY_A);
 
 			// A failed read here would quietly shorten the list, and a short
@@ -4913,6 +5085,7 @@ class Disable_Comments {
 		// wpdb::query() calls flush() before it runs, which clears last_error,
 		// so this cannot pick up a stale failure from an earlier query.
 		if ('' !== $wpdb->last_error) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain-text exception data; final consumers, including web error handlers, own context-specific escaping.
 			throw new RuntimeException('Database error while reading comments: ' . $wpdb->last_error);
 		}
 	}
@@ -4934,7 +5107,7 @@ class Disable_Comments {
 
 		foreach ($targets as $target) {
 			$sql = $this->build_target_query("SELECT COUNT(*) FROM $wpdb->comments comments", $target);
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- build_target_query() prepares any bound value; the raw path is constant SQL
 			$count = (int) $wpdb->get_var($sql);
 			// A failed count reads as zero, and zero is the number the
 			// operator confirms the delete against.
@@ -5035,6 +5208,7 @@ class Disable_Comments {
 	 */
 	private function csv_write($handle, $line) {
 		$expected = strlen($line);
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Writes to a caller-supplied stream; WP_Filesystem has no handle-based write.
 		$written  = fwrite($handle, $line);
 
 		// fwrite() reports a short count as an integer, not false: a disk that
@@ -5085,6 +5259,7 @@ class Disable_Comments {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $placeholders is only %d tokens, one per $comment_ids arg.
 				"SELECT comment_id, meta_key, meta_value FROM $wpdb->commentmeta WHERE comment_id IN ($placeholders)",
 				$comment_ids
 			),
@@ -5285,7 +5460,7 @@ class Disable_Comments {
 					array($last_id)
 				);
 
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- build_target_query() always prepares here: $last_id is always a bound param
 				$rows = $wpdb->get_results($sql, ARRAY_A);
 
 				// Before the empty check, not after: a failed read is
@@ -5370,6 +5545,7 @@ class Disable_Comments {
 	 * @return string CSV payload.
 	 */
 	public function export_comments_csv($_args = array(), $is_network_ctx = false) {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- php://temp is a PHP-managed stream, not a filesystem path.
 		$handle = fopen('php://temp', 'r+');
 		if (false === $handle) {
 			return '';
@@ -5379,6 +5555,7 @@ class Disable_Comments {
 
 		rewind($handle);
 		$csv = stream_get_contents($handle);
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closes the php://temp stream opened above.
 		fclose($handle);
 
 		return $csv;
@@ -5428,6 +5605,7 @@ class Disable_Comments {
 		$handle = fopen('php://output', 'w');
 		if (false !== $handle) {
 			$this->stream_comments_csv($handle, array(), $is_network_ctx);
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closes the php://output stream opened above.
 			fclose($handle);
 		}
 
@@ -5453,7 +5631,7 @@ class Disable_Comments {
 		$count = "(SELECT COUNT(*) FROM $wpdb->comments comments WHERE comments.comment_post_ID = posts.ID AND comments.comment_approved = '1')";
 
 		if (null === $post_type) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $count is a fixed subquery: no request data and no values to bind
 			$wpdb->query("UPDATE $wpdb->posts posts SET comment_count = $count");
 
 			return;
@@ -5465,7 +5643,7 @@ class Disable_Comments {
 		// wrong, and a post with no author needs an accurate count just as
 		// much as any other. Inheriting it left authorless posts reporting a
 		// count for comments that are gone.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $count is a fixed subquery with no % and no request data
 		$wpdb->query($wpdb->prepare("UPDATE $wpdb->posts posts SET comment_count = $count WHERE posts.post_type = %s", $post_type));
 	}
 
@@ -5500,17 +5678,17 @@ class Disable_Comments {
 			$ceiling_sql,
 			$ceiling_params
 		);
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- build_target_query() prepares when params exist; the raw path is constant SQL
 		$wpdb->query($meta_sql);
 
 		$sql = $this->build_target_query("DELETE comments FROM $wpdb->comments comments", $target, $ceiling_sql, $ceiling_params);
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- build_target_query() prepares when params exist; the raw path is constant SQL
 		$wpdb->query($sql);
 	}
 
 	private function delete_comments($_args, $is_network_ctx = false, $ceilings = null) {
 		global $wpdb;
-		global $deletedPostTypeNames;
+		global $dc_deleted_post_type_names;
 
 		// When an export ran first, this delete is the second half of a
 		// "back it up, then remove it" pair, and it must not remove anything
@@ -5556,7 +5734,7 @@ class Disable_Comments {
 			}
 
 			if ('selected_delete_types' === $mode || 'selected_delete_comment_types' === $mode) {
-				$deletedPostTypeNames[] = $target['label'];
+				$dc_deleted_post_type_names[] = $target['label'];
 			}
 		}
 
@@ -5664,11 +5842,12 @@ class Disable_Comments {
 		// Build exclusion query for allowed comment types
 		$placeholders = implode(', ', array_fill(0, count($allowed_types), '%s'));
 		$query = $wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $placeholders is only %s tokens, one per $allowed_types arg.
 			"SELECT COUNT(comment_id) FROM $wpdb->comments WHERE comment_type NOT IN ($placeholders)",
 			$allowed_types
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared -- $query is prepared above
 		return $wpdb->get_var($query);
 	}
 

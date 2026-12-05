@@ -1,3 +1,8 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+?>
 <form id="deleteCommentSettings" action="#">
     <?php
     $total_comments = $this->get_all_comments_number();
@@ -254,6 +259,11 @@
             </button>
 
             <div id="delete_preview_result" class="mt10" aria-live="polite"></div>
+            <?php
+            if (class_exists('Disable_Comments_XSpeed_Tips')) {
+                Disable_Comments_XSpeed_Tips::render('delete');
+            }
+            ?>
         </div>
 
     <?php else: ?>

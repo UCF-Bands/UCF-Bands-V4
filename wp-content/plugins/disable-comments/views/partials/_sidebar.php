@@ -1,3 +1,8 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+?>
 <div class="sidebar__widget__wrap">
     <div class="dc-tutorials dc-text__block mt50 mb50">
         <h3><?php esc_html_e('Read Our Tutorials', 'disable-comments'); ?></h3>
@@ -142,6 +147,11 @@
             </div>
         </div>
     </div>
+    <?php
+    if (class_exists('Disable_Comments_XSpeed_Tips')) {
+        Disable_Comments_XSpeed_Tips::render('sidebar');
+    }
+    ?>
     <article class="blog__post">
         <div class="thumb">
             <?php // phpcs:ignore PluginCheck.CodeAnalysis.ImageFunctions.NonEnqueuedImage ?>

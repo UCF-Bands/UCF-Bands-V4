@@ -161,6 +161,7 @@ class Tiny_Diagnostics {
 	 * @return array Plugin settings
 	 */
 	private function get_tiny_info() {
+		$upload_dir = wp_upload_dir();
 		return array(
 			'version'              => Tiny_Plugin::version(),
 			'status'               => $this->settings->get_status(),
@@ -170,6 +171,8 @@ class Tiny_Diagnostics {
 			'compression_timing'   => $this->settings->get_compression_timing(),
 			'conversion'           => $this->settings->get_conversion_options(),
 			'paying_state'         => $this->settings->get_paying_state(),
+			'backup_enabled'       => $this->settings->get_backup_enabled(),
+			'upload_basedir'       => $upload_dir['basedir'],
 		);
 	}
 
@@ -206,7 +209,13 @@ class Tiny_Diagnostics {
 		}
 
 		$wp_filesystem = Tiny_Helpers::get_wp_filesystem();
-		$temp_dir      = trailingslashit( get_temp_dir() ) . 'tiny-compress-temp';
+		if ( false === $wp_filesystem ) {
+			return new WP_Error(
+				'filesystem_unavailable',
+				__( 'WordPress filesystem could not be initialized.', 'tiny-compress-images' )
+			);
+		}
+		$temp_dir = trailingslashit( get_temp_dir() ) . 'tiny-compress-temp';
 		if ( ! $wp_filesystem->exists( $temp_dir ) ) {
 			wp_mkdir_p( $temp_dir );
 		}
@@ -249,6 +258,14 @@ class Tiny_Diagnostics {
 	 */
 	public static function download_zip( $zip_path ) {
 		$wp_filesystem = Tiny_Helpers::get_wp_filesystem();
+		if ( false === $wp_filesystem ) {
+			wp_die(
+				esc_html__(
+					'WordPress filesystem could not be initialized.',
+					'tiny-compress-images'
+				)
+			);
+		}
 		if ( ! $wp_filesystem->exists( $zip_path ) ) {
 			wp_die( esc_html__( 'Diagnostic file not found.', 'tiny-compress-images' ) );
 		}

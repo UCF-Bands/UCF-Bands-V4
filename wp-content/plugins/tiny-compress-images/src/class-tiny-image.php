@@ -50,8 +50,13 @@ class Tiny_Image {
 		if ( ! is_array( $this->wp_metadata ) ) {
 			$this->wp_metadata = wp_get_attachment_metadata( $this->id );
 		}
+		if ( ! is_array( $this->wp_metadata ) && 'image/jxl' === $this->get_mime_type() ) {
+			// Before WordPress 6.0, a JPEG XL has no attachment metadata.
+			$this->wp_metadata = array();
+		}
 
-		if ( ! is_array( $this->wp_metadata ) || ! isset( $this->wp_metadata['file'] ) ) {
+		$file = $this->get_metadata_file();
+		if ( null === $file ) {
 			/*
 			No file metadata found, this might be another plugin messing with
 				metadata. Simply ignore this! */
@@ -60,7 +65,7 @@ class Tiny_Image {
 
 		$upload_dir  = wp_upload_dir();
 		$path_prefix = $upload_dir['basedir'] . '/';
-		$path_info   = pathinfo( $this->wp_metadata['file'] );
+		$path_info   = pathinfo( $file );
 		if ( isset( $path_info['dirname'] ) ) {
 			$path_prefix .= $path_info['dirname'] . '/';
 		}
@@ -68,7 +73,7 @@ class Tiny_Image {
 		/*
 		Do not use pathinfo for getting the filename.
 			It doesn't work when the filename starts with a special character. */
-		$path_parts                    = explode( '/', $this->wp_metadata['file'] );
+		$path_parts                    = explode( '/', $file );
 		$this->name                    = end( $path_parts );
 		$filename                      = $path_prefix . $this->name;
 		$this->sizes[ self::ORIGINAL ] = new Tiny_Image_Size( $filename );
@@ -98,6 +103,26 @@ class Tiny_Image {
 
 		// Update the metadata with only the valid sizes found
 		$this->wp_metadata['sizes'] = $sanitized_sizes;
+	}
+
+	/**
+	 * WordPress cannot read JPEG XL, so the metadata of a JXL attachment
+	 * holds no file. Its attached file is used instead.
+	 *
+	 * @return string|null the file relative to the upload directory
+	 */
+	private function get_metadata_file() {
+		if ( ! is_array( $this->wp_metadata ) ) {
+			return null;
+		}
+		if ( isset( $this->wp_metadata['file'] ) ) {
+			return $this->wp_metadata['file'];
+		}
+		if ( 'image/jxl' === $this->get_mime_type() ) {
+			$file = get_post_meta( $this->id, '_wp_attached_file', true );
+			return $file ? $file : null;
+		}
+		return null;
 	}
 
 	private function detect_duplicates( $active_sizes, $active_tinify_sizes ) {
@@ -206,12 +231,18 @@ class Tiny_Image {
 		return $this->wp_metadata;
 	}
 
+	/**
+	 * The attachment mime types the plugin compresses. A function instead of
+	 * a constant, because PHP 5.4 and 5.5 do not allow arrays in constants.
+	 *
+	 * @return string[] mime types
+	 */
+	public static function compressible_mime_types() {
+		return array( 'image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/jxl' );
+	}
+
 	public function file_type_allowed() {
-		return in_array(
-			$this->get_mime_type(),
-			array( 'image/jpeg', 'image/png', 'image/webp' ),
-			true
-		);
+		return in_array( $this->get_mime_type(), self::compressible_mime_types(), true );
 	}
 
 	public function get_mime_type() {
@@ -228,19 +259,33 @@ class Tiny_Image {
 		);
 
 		if ( $this->settings->get_compressor() === null || ! $this->file_type_allowed() ) {
+			Tiny_Logger::debug(
+				'compress skipped',
+				array(
+					'image_id'       => $this->id,
+					'has_compressor' => null !== $this->settings->get_compressor(),
+					'mime_type'      => $this->get_mime_type(),
+				)
+			);
 			return;
 		}
 
 		/**
 		 * Fires before an image is sent for compression.
 		 *
+		 * The metadata is passed along because it has not necessarily been
+		 * stored yet. On upload the compression runs from within
+		 * `wp_generate_attachment_metadata`, before WordPress saves it.
+		 *
 		 * @since 3.7.0
 		 *
-		 * @param int $attachment_id The attachment ID
+		 * @param int   $attachment_id The attachment ID
+		 * @param array $wp_metadata   The attachment metadata
 		 */
 		do_action(
 			'tiny_image_before_compression',
-			$this->id
+			$this->id,
+			$this->wp_metadata
 		);
 
 		$success = 0;
@@ -248,13 +293,37 @@ class Tiny_Image {
 
 		$active_tinify_sizes = $this->settings->get_active_tinify_sizes();
 
-		if ( $this->settings->get_conversion_enabled() ) {
+		if ( $this->conversion_applies() ) {
 			$uncompressed_sizes = $this->filter_image_sizes( 'uncompressed', $active_tinify_sizes );
 			$unconverted_sizes  = $this->filter_image_sizes( 'unconverted', $active_tinify_sizes );
 
 			$unprocessed_sizes = $uncompressed_sizes + $unconverted_sizes;
 		} else {
 			$unprocessed_sizes = $this->filter_image_sizes( 'uncompressed', $active_tinify_sizes );
+		}
+
+		if ( empty( $unprocessed_sizes ) ) {
+			$sizes = array();
+			foreach ( $active_tinify_sizes as $size_name ) {
+				if ( ! isset( $this->sizes[ $size_name ] ) ) {
+					$sizes[ $size_name ] = 'not in metadata';
+					continue;
+				}
+				$size                = $this->sizes[ $size_name ];
+				$sizes[ $size_name ] = array(
+					'filename'            => $size->filename,
+					'exists'              => $size->exists(),
+					'is_duplicate'        => $size->is_duplicate(),
+					'has_been_compressed' => $size->has_been_compressed(),
+				);
+			}
+			Tiny_Logger::debug(
+				'compress found no sizes to process',
+				array(
+					'image_id' => $this->id,
+					'sizes'    => $sizes,
+				)
+			);
 		}
 
 		$compressor = $this->settings->get_compressor();
@@ -335,7 +404,58 @@ class Tiny_Image {
 		);
 	}
 
-	public function delete_converted_image() {
+	/**
+	 * Deletes the converted images and the backup, unless another attachment
+	 * uses the same file.
+	 *
+	 * @since 3.9.0
+	 *
+	 * @return void
+	 */
+	public function cleanup_image() {
+		if ( $this->is_used_by_other_attachment() ) {
+			return;
+		}
+
+		$this->delete_converted_image();
+		$this->delete_backup();
+	}
+
+	/**
+	 * Checks if another attachment. A trashed attachment still uses the file.
+	 *
+	 * @since 3.9.0
+	 *
+	 * @return bool
+	 */
+	private function is_used_by_other_attachment() {
+		$file = $this->get_metadata_file();
+		if ( empty( $file ) ) {
+			// fallback to image in metadata if tiny metadata does not have an image
+			$file = get_post_meta( $this->id, '_wp_attached_file', true );
+		}
+		if ( empty( $file ) ) {
+			return false;
+		}
+
+		// phpcs:disable WordPress.DB.SlowDBQuery -- Runs only when an attachment is deleted.
+		$other_attachments = get_posts(
+			array(
+				'post_type'    => 'attachment',
+				'post_status'  => array( 'inherit', 'private', 'trash' ),
+				'meta_key'     => '_wp_attached_file',
+				'meta_value'   => $file,
+				'post__not_in' => array( $this->id ),
+				'fields'       => 'ids',
+				'numberposts'  => 1,
+			)
+		);
+		// phpcs:enable
+
+		return ! empty( $other_attachments );
+	}
+
+	private function delete_converted_image() {
 		$sizes = $this->get_image_sizes();
 		foreach ( $sizes as $size ) {
 			$size->delete_converted_image_size();
@@ -528,7 +648,7 @@ class Tiny_Image {
 		$this->statistics['image_sizes_optimized']        = 0;
 		$this->statistics['available_unoptimized_sizes']  = 0;
 
-		$conversion_enabled = $this->settings->get_conversion_enabled();
+		$conversion_enabled = $this->conversion_applies();
 
 		foreach ( $this->sizes as $size_name => $size ) {
 			// skip duplicates or inactive sizes
@@ -569,7 +689,7 @@ class Tiny_Image {
 			if ( $is_active_size ) {
 				if ( $size->has_been_converted() ) {
 					++$this->statistics['image_sizes_converted'];
-				} else {
+				} elseif ( ! $this->is_avif() ) {
 					++$this->statistics['available_unconverted_sizes'];
 				}
 
@@ -610,34 +730,48 @@ class Tiny_Image {
 	}
 
 	public function can_be_converted() {
-		return $this->settings->get_conversion_enabled() && $this->file_type_allowed();
+		return $this->conversion_applies() && $this->file_type_allowed();
+	}
+
+	/**
+	 * A WebP or AVIF copy of an AVIF is not worth a credit, so an AVIF is
+	 * only compressed. The extension is checked instead of the mime type,
+	 * so that bulk statistics need no query per image.
+	 *
+	 * @return bool true if the image is an AVIF
+	 */
+	private function is_avif() {
+		return 'avif' === strtolower( pathinfo( (string) $this->name, PATHINFO_EXTENSION ) );
+	}
+
+	private function conversion_applies() {
+		return $this->settings->get_conversion_enabled() && ! $this->is_avif();
 	}
 
 	/**
 	 * Get the targeted conversion.
-	 * If original is already converted, then we use the originals' mimetype.
+	 * If a size is already converted, then we use that size's mimetype so
+	 * sizes never mix formats, even when the settings changed since.
 	 * If nothing is converted yet, we use the settings conversion settings.
 	 *
 	 * @since 3.6.4
 	 *
-	 * @return array{string} mimetypes to which the image should be converted to
+	 * @return string[] mimetypes to which the image should be converted to, empty when conversion does not apply
 	 */
 	private function convert_to() {
-		$convert_settings = $this->settings->get_conversion_options();
-		if ( ! $convert_settings['convert'] ) {
-			// conversion is off so return no mimetypes to convert to
+		if ( ! $this->conversion_applies() ) {
 			return array();
 		}
+		$convert_settings = $this->settings->get_conversion_options();
 
-		if ( isset( $this->sizes[ self::ORIGINAL ] ) ) {
-			// original is not in sizes so mimetypes are open
-			return $convert_settings['convert_to'];
-		}
-
-		$original_img_size = $this->sizes[ self::ORIGINAL ];
-		if ( $original_img_size->converted() ) {
-			// original has been convert so use that mimetype to convert to
-			return array( $original_img_size->meta['convert']['type'] );
+		foreach ( $this->sizes as $size ) {
+			if ( ! $size->converted() ) {
+				continue;
+			}
+			$type = $size->meta['convert']['type'];
+			if ( in_array( $type, array( 'image/avif', 'image/webp' ), true ) ) {
+				return array( $type );
+			}
 		}
 
 		return $convert_settings['convert_to'];
@@ -656,11 +790,11 @@ class Tiny_Image {
 	public function mark_as_compressed() {
 		$this->parse_tiny_metadata();
 
-		$conversion_enabled = $this->settings->get_conversion_enabled();
+		$conversion_enabled = $this->conversion_applies();
 
 		$active_tinify_sizes = $this->settings->get_active_tinify_sizes();
 
-		if ( $this->settings->get_conversion_enabled() ) {
+		if ( $conversion_enabled ) {
 			$uncompressed_sizes = $this->filter_image_sizes( 'uncompressed', $active_tinify_sizes );
 			$unconverted_sizes  = $this->filter_image_sizes( 'unconverted', $active_tinify_sizes );
 
@@ -674,5 +808,225 @@ class Tiny_Image {
 		}
 
 		$this->update_tiny_post_meta();
+	}
+
+	/**
+	 * Retrieves the original image of the Tiny_Image
+	 *
+	 *
+	 * @return Tiny_Image_Size|false the image or false if does not exist
+	 */
+	private function get_original_image() {
+		$original_image = $this->get_image_size( self::ORIGINAL_UNSCALED );
+		if ( null === $original_image ) {
+			$original_image = $this->get_image_size();
+		}
+
+		if ( null === $original_image ) {
+			return false;
+		}
+
+		return $original_image;
+	}
+
+	/**
+	 * Builds the filesystem path where the backup of the original image is
+	 * (or would be) stored.
+	 *
+	 * @return string|false the backup file path, or false if there is no original image
+	 */
+	private function get_backup_path() {
+		$original_image = $this->get_original_image();
+		if ( false === $original_image ) {
+			return false;
+		}
+
+		$file_path  = $original_image->filename;
+		$upload_dir = wp_upload_dir();
+		$basedir    = trailingslashit( $upload_dir['basedir'] );
+		if ( Tiny_Helpers::str_starts_with( $file_path, $basedir ) ) {
+			$file_path = substr( $file_path, strlen( $basedir ) );
+		}
+
+		return $basedir . 'tinify_backup/' . $file_path;
+	}
+
+	/**
+	 * Creates a backup copy of the original image, if one does not already exist.
+	 *
+	 * @return bool true on success, false on failure or if a backup already exists
+	 */
+	public function create_backup() {
+
+		$backup_file_path = $this->get_backup_path();
+		if ( false === $backup_file_path ) {
+			return false;
+		}
+
+		$wp_filesystem = Tiny_Helpers::get_wp_filesystem();
+		if ( false === $wp_filesystem ) {
+			return false;
+		}
+
+		if ( $wp_filesystem->exists( $backup_file_path ) ) {
+			return false;
+		}
+
+		$backup_dir = dirname( $backup_file_path );
+
+		if ( ! wp_mkdir_p( $backup_dir ) ) {
+			return false;
+		}
+
+		$original_image = $this->get_original_image();
+
+		return $wp_filesystem->copy( $original_image->filename, $backup_file_path );
+	}
+
+
+	/**
+	 * Retrieves the public URL of the backup of the original image.
+	 *
+	 * @return string|false the backup URL, or false if no backup exists
+	 */
+	public function get_backup() {
+		$backup_file_path = $this->get_backup_path();
+		if ( false === $backup_file_path ) {
+			return false;
+		}
+
+		$wp_filesystem = Tiny_Helpers::get_wp_filesystem();
+		if ( false === $wp_filesystem ) {
+			return false;
+		}
+
+		if ( ! $wp_filesystem->exists( $backup_file_path ) ) {
+			return false;
+		}
+
+		$upload_dir = wp_upload_dir();
+		$basedir    = trailingslashit( $upload_dir['basedir'] );
+		$baseurl    = trailingslashit( $upload_dir['baseurl'] );
+
+		return str_replace( $basedir, $baseurl, $backup_file_path );
+	}
+
+	/**
+	 * Regenerates all thumbnail sizes of an attachment from a file.
+	 *
+	 * Uses wp_create_image_subsizes() when available, which does not apply
+	 * the `wp_generate_attachment_metadata` filter. That filter is what starts
+	 * a compression and the image that has just been restored should be left alone.
+	 *
+	 * @since 3.7.0
+	 *
+	 * @param string $filename Absolute path of the image to regenerate from.
+	 * @return array The regenerated attachment metadata.
+	 */
+	private function regenerate_sizes( $filename ) {
+		// https://developer.wordpress.org/reference/functions/wp_create_image_subsizes/
+		if ( function_exists( 'wp_create_image_subsizes' ) ) {
+			return wp_create_image_subsizes( $filename, $this->id );
+		}
+
+		/*
+		WordPress < 5.3 has no way of regenerating the sizes without applying
+			the filter, so it is disabled for the duration of the call. */
+		global $tiny_plugin;
+		$compress_on_upload = ( $tiny_plugin instanceof Tiny_Plugin )
+			? array( $tiny_plugin, 'process_attachment' )
+			: null;
+
+		if ( $compress_on_upload ) {
+			remove_filter( 'wp_generate_attachment_metadata', $compress_on_upload, 10 );
+		}
+
+		// https://developer.wordpress.org/reference/functions/wp_generate_attachment_metadata/
+		$metadata = wp_generate_attachment_metadata( $this->id, $filename );
+
+		if ( $compress_on_upload ) {
+			add_filter( 'wp_generate_attachment_metadata', $compress_on_upload, 10, 2 );
+		}
+
+		return $metadata;
+	}
+
+	/**
+	 * Restores the original image from its backup.
+	 *
+	 * - Copies the backup file over the current original.
+	 * - Clears compression metadata for all image sizes.
+	 * - Regenerates all thumbnail sizes from the restored image.
+	 * - Updates the WordPress attachment metadata.
+	 *
+	 * @since 3.7.0
+	 *
+	 * @return bool True on success, false if no backup exists or the copy fails.
+	 */
+	public function restore_backup() {
+		$backup_file_path = $this->get_backup_path();
+		if ( false === $backup_file_path ) {
+			return false;
+		}
+
+		$wp_filesystem = Tiny_Helpers::get_wp_filesystem();
+		if ( false === $wp_filesystem ) {
+			return false;
+		}
+
+		if ( ! $wp_filesystem->exists( $backup_file_path ) ) {
+			return false;
+		}
+
+		$original_image = $this->get_original_image();
+		if ( false === $original_image ) {
+			return false;
+		}
+
+		if ( ! $wp_filesystem->copy( $backup_file_path, $original_image->filename, true ) ) {
+			return false;
+		}
+
+		// Clear compression metadata for all image sizes.
+		foreach ( $this->sizes as $size ) {
+			$size->meta = array();
+		}
+		$this->update_tiny_post_meta();
+
+		// Regenerate all thumbnail sizes from the restored image.
+		$new_metadata = $this->regenerate_sizes( $original_image->filename );
+		if ( $new_metadata ) {
+			$this->wp_metadata = $new_metadata;
+			wp_update_attachment_metadata( $this->id, $this->wp_metadata );
+			$this->sizes = array();
+			$this->parse_wp_metadata();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Deletes the backup file of the original image, if it exists.
+	 *
+	 * @since 3.7.0
+	 *
+	 * @return bool True on success or if no backup exists, false on deletion failure.
+	 */
+	private function delete_backup() {
+		$backup_file_path = $this->get_backup_path();
+		if ( false === $backup_file_path ) {
+			return true;
+		}
+
+		$wp_filesystem = Tiny_Helpers::get_wp_filesystem();
+		if ( false === $wp_filesystem ) {
+			return false;
+		}
+
+		if ( ! $wp_filesystem->exists( $backup_file_path ) ) {
+			return true;
+		}
+
+		return $wp_filesystem->delete( $backup_file_path );
 	}
 }
