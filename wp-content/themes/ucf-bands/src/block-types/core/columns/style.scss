@@ -3,6 +3,28 @@
  */
 
 @use "../../../utils/custom-media";
+@use "./mixins" as this;
+
+.wp-block-columns {
+	--column-gap-half: calc(var(--ucf--spacing--column) / 2);
+	--negative-column-gap-half: calc(var(--column-gap-half) * -1);
+
+	&.wp-block-columns {
+		gap: calc(var(--ucf--spacing--column) * 0.75) 0;
+		margin-left: var(--negative-column-gap-half) !important;
+		margin-right: var(--negative-column-gap-half) !important;
+	}
+
+	.is-layout-constrained > &:where(:not(.alignwide):not(.alignfull)) {
+		max-width: calc(var(--wp--style--global--content-size) + var(--ucf--spacing--column));
+	}
+}
+
+.wp-block-column {
+	box-sizing: border-box;
+	padding-left: var(--column-gap-half);
+	padding-right: var(--column-gap-half);
+}
 
 // Always allow wrapping (WordPress' query).
 @media (min-width: 782px) {
@@ -10,18 +32,6 @@
 	.wp-block-columns {
 		flex-wrap: wrap !important;
 	}
-}
-
-.wp-block-columns.wp-block-columns {
-	column-gap: 0;
-	margin-left: calc(var(--ucf--spacing--content) / -2) !important;
-	margin-right: calc(var(--ucf--spacing--content) / -2) !important;
-}
-
-.wp-block-column {
-	box-sizing: border-box;
-	padding-left: calc(var(--ucf--spacing--content) / 2);
-	padding-right: calc(var(--ucf--spacing--content) / 2);
 }
 
 @media (--columns--two-up) {
