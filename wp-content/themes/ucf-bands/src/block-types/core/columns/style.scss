@@ -3,7 +3,6 @@
  */
 
 @use "../../../utils/custom-media";
-@use "./mixins" as this;
 
 .wp-block-columns {
 	--column-gap-half: calc(var(--ucf--spacing--column) / 2);
