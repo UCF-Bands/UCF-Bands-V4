@@ -70,6 +70,16 @@ $media-classnames-list: implode.classname-list($media-classnames);
 		}
 	}
 
+	// First and last blocks in a grid should not have top/bottom (respecfully)
+	// margin. The main container is an exception to this (below).
+	> *:first-child {
+		margin-block-start: 0;
+	}
+
+	> *:last-child {
+		margin-block-end: 0;
+	}
+
 	// Add spacing before/after the first/last block in main content container
 	// (unless it's a full-width "media" block).
 	&.wp-block-post-content-is-layout-flow {
