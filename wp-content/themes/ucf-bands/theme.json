@@ -147,8 +147,9 @@
 			"wideSize": "var(--ucf--content-width--wide)"
 		},
 		"spacing": {
-			"blockGap": true,
+			"blockGap": false,
 			"defaultSpacingSizes": false,
+			"customSpacingSize": false,
 			"spacingSizes": [
 				{
 					"name": "1 Unit",
