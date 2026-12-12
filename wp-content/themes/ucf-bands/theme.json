@@ -169,6 +169,16 @@
 					"fontFamilies": []
 				}
 			},
+			"core/columns": {
+				"typography": {
+					"fontFamilies": []
+				}
+			},
+			"core/column": {
+				"typography": {
+					"fontFamilies": []
+				}
+			},
 			"ucf/icon": {
 				"dimensions": {
 					"width": true
