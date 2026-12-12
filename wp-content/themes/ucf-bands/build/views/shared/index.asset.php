@@ -7,5 +7,5 @@
 		'wp-hooks',
 		'wp-rich-text'
 	),
-	'version' => 'ea4383b8fa8ae24c296b'
+	'version' => '2ff46e037bb1f8560e01'
 );

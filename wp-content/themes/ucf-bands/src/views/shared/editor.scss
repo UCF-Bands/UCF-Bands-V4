@@ -4,6 +4,11 @@
 
 @use "./content-grid";
 
+// Hide root container horizontal overflow (added for core/columns).
+.is-root-container {
+	overflow-x: hidden;
+}
+
 // Show better previews in font dropdown.
 .block-editor-font-family-control .components-custom-select-control__item {
 
