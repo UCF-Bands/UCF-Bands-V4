@@ -62,8 +62,10 @@
 				}
 			],
 			"text": false,
-			"background": false,
-			"link": true
+			"link": false,
+			"heading": false,
+			"button": false,
+			"background": false
 		},
 		"typography": {
 			"customFontSize": false,
