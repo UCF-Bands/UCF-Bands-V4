@@ -34,6 +34,10 @@ $media-classnames-list: implode.classname-list($media-classnames);
 		margin-block-start: var(--ucf--spacing--content-copy);
 	}
 
+	> h1.wp-block-heading + :is(.wp-block-paragraph, .wp-block-list) {
+		margin-block-start: var(--ucf--spacing--one);
+	}
+
 	// Add slightly more spacing around wide blocks.
 	> .alignwide {
 		margin-block-start: var(--ucf--spacing--content-wide);
