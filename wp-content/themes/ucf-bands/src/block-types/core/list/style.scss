@@ -1,0 +1,58 @@
+/**
+ * Core list
+ */
+
+@use "../../../views/shared/typography" as typography;
+
+.wp-block-list {
+	font-size: var(--ucf--font-size--18);
+	list-style: none;
+
+	.wp-block-list {
+		margin-block-start: var(--ucf--spacing--half);
+	}
+
+	li {
+		position: relative;
+
+		&::before {
+			content: "";
+			position: absolute;
+			top: 0.6875rem;
+			left: -1.1875rem;
+			display: block;
+			width: 7px;
+			height: 7px;
+			border-radius: 999px;
+			background: var(--ucf--color--gold);
+		}
+
+		+ li {
+			margin-block-start: var(--ucf--spacing--third);
+		}
+
+		&:not(:last-child) .wp-block-list {
+			margin-block-end: var(--ucf--spacing--three-quarters);
+		}
+	}
+}
+
+ol.wp-block-list {
+	counter-reset: numbered-counter;
+
+	li {
+		&::before {
+			content: counter(numbered-counter, decimal-leading-zero) ".";
+			counter-increment: numbered-counter;
+			top: 0.3125rem;
+			left: -0.4375rem;
+			transform: translateX(-100%);
+			width: auto;
+			height: auto;
+			font-size: var(--ucf--font-size--14);
+			font-weight: 700;
+			color: var(--ucf--color--gold);
+			background: none;
+		}
+	}
+}

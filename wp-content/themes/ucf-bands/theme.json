@@ -169,6 +169,16 @@
 					"fontFamilies": []
 				}
 			},
+			"core/list": {
+				"typography": {
+					"fontFamilies": []
+				}
+			},
+			"core/list-item": {
+				"typography": {
+					"fontFamilies": []
+				}
+			},
 			"core/columns": {
 				"typography": {
 					"fontFamilies": []
