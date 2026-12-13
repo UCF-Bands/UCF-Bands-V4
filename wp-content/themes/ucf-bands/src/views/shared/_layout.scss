@@ -30,7 +30,7 @@ $media-classnames-list: implode.classname-list($media-classnames);
 	}
 
 	// Copy-based blocks with reduced spacing.
-	> :is(.wp-block-paragraph, .wp-block-heading) + .wp-block-paragraph {
+	> :is(.wp-block-paragraph, .wp-block-heading) + :is(.wp-block-paragraph, .wp-block-list) {
 		margin-block-start: var(--ucf--spacing--content-copy);
 	}
 
