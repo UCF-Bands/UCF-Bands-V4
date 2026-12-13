@@ -5,11 +5,13 @@
 @use "../../../views/shared/typography" as typography;
 
 .wp-block-list {
+	padding-inline-start: var(--ucf--spacing--one-half);
 	font-size: var(--ucf--font-size--18);
 	list-style: none;
 
 	.wp-block-list {
 		margin-block-start: var(--ucf--spacing--half);
+		padding-inline-start: var(--ucf--spacing--one-eighth);
 	}
 
 	li {
@@ -54,5 +56,9 @@ ol.wp-block-list {
 			color: var(--ucf--color--gold);
 			background: none;
 		}
+	}
+
+	.wp-block-list li::before {
+		content: counter(numbered-counter, lower-alpha) ".";
 	}
 }
