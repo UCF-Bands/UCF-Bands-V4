@@ -4,13 +4,13 @@
  * @since 4.0.0
  */
 
-import { useState } from '@wordpress/element';
-
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 
-import { Button, Popover, Spinner } from '@wordpress/components';
+import { Button, Popover } from '@wordpress/components';
+import { useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { close as closeIcon } from '@wordpress/icons';
+import { Spinner } from '@wordpress/ui';
 
 import { useIcon } from '../../utils/icons';
 import IconSearch from '../icon-search';

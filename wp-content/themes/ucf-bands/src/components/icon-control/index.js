@@ -5,17 +5,13 @@
  */
 
 import {
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalHStack as HStack,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalSpacer as Spacer,
 	BaseControl,
 	Button,
 	useBaseControlProps,
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { close as closeIcon } from '@wordpress/icons';
-
+import { Stack } from '@wordpress/ui';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 
 import { useIcon } from '../../utils/icons';
@@ -44,19 +40,19 @@ const IconControl = ( { onChange, prefixValue, nameValue } ) => {
 
 	return prefixValue && nameValue ? (
 		<BaseControl { ...baseControlProps }>
-			<HStack justify="flex-start">
+			<Stack justify="flex-start" align="center" direction="row" gap="sm">
 				{ icon && <FontAwesomeIcon icon={ icon } size="xl" /> }
 				<span>{ nameValue }</span>
-				<Spacer />
 				<Button
 					onClick={ () => onChange( { name: '', prefix: '' } ) }
 					type=""
 					icon={ closeIcon }
 					isDestructive
+					style={ { marginLeft: 'auto' } }
 				>
 					{ __( 'Clear', 'ucf' ) }
 				</Button>
-			</HStack>
+			</Stack>
 		</BaseControl>
 	) : (
 		<IconSearch onChange={ onChange } showLabel />
