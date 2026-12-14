@@ -8,14 +8,35 @@
 	--column-gap-half: calc(var(--ucf--spacing--column) / 2);
 	--negative-column-gap-half: calc(var(--column-gap-half) * -1);
 
+	&.ucf--columns--h-spacing-none {
+		--ucf--spacing--column: 0;
+	}
+
+	&.ucf--columns--h-spacing-medium {
+		--ucf--spacing--column: var(--ucf--spacing--column-medium);
+	}
+
+	&.ucf--columns--v-spacing-medium {
+		--ucf--spacing--column-row-gap: var(--ucf--spacing--column-row-gap-medium);
+	}
+
 	&.wp-block-columns {
-		gap: calc(var(--ucf--spacing--column) * 0.75) 0;
+		column-gap: 0;
+		row-gap: var(--ucf--spacing--column-row-gap);
 		margin-left: var(--negative-column-gap-half) !important;
 		margin-right: var(--negative-column-gap-half) !important;
 	}
 
 	.is-layout-constrained > &:where(:not(.alignwide):not(.alignfull)) {
 		max-width: calc(var(--wp--style--global--content-size) + var(--ucf--spacing--column));
+	}
+
+	@media (--columns--reverse) {
+
+		&.ucf--columns--reverse {
+			// Important needed because core uses important.
+			flex-wrap: wrap-reverse !important;
+		}
 	}
 }
 
