@@ -1,6 +1,15 @@
 <?php return array(
 	'dependencies' => array(
-		
+		'react',
+		'react-dom',
+		'react-jsx-runtime',
+		'wp-block-editor',
+		'wp-components',
+		'wp-compose',
+		'wp-element',
+		'wp-hooks',
+		'wp-i18n',
+		'wp-primitives'
 	),
-	'version' => '6dbdfaed14a386b5ca4d'
+	'version' => '15ef5a25906b9b787bd1'
 );
